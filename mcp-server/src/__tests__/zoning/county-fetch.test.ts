@@ -59,7 +59,8 @@ describe('fetchCountyHtml', () => {
     ['a bot filter block', { [ZONING]: [{ status: 403 }] }, /bot filter is refusing/],
     ['an HTTP error', { [ZONING]: [{ status: 503 }] }, /HTTP 503/],
     ['the wrong content type', { [ZONING]: [{ type: 'application/json' }] }, /Expected text\/html/],
-    ['a bot challenge page', { [ZONING]: [{ body: '<html><script src="/_Incapsula_Resource?x=1"></script></html>' }] }, /challenge/],
+    ['a bot challenge page', { [ZONING]: [{ body: '<html><head><META NAME="robots" CONTENT="noindex,nofollow"></head><body><iframe id="main-iframe" src="/_Incapsula_Resource?CWUDNSAI=1"></iframe></body></html>' }] }, /challenge/],
+    ['an Incapsula incident page', { [ZONING]: [{ body: '<html>Request unsuccessful. Incapsula incident ID: 123</html>' }] }, /challenge/],
     ['an endless redirect', { [ZONING]: [{ status: 302, location: URL_OK }] }, /kept redirecting/],
   ])('throws on %s instead of returning it as a page', async (_, map, message) => {
     routes(map as Record<string, Array<Parameters<typeof fakeResponse>[0]>>)
@@ -72,6 +73,26 @@ describe('fetchCountyHtml', () => {
     const page = `<html>${'x'.repeat(20_000)}<script src="/_Incapsula_Resource?SWJIYLWA=1" async></script></html>`
     routes({ [ZONING]: [{ body: page }] })
     await expect(fetchCountyHtml(URL_OK)).resolves.toBe(page)
+  })
+
+  it('accepts a compact page that carries only the async filter script', async () => {
+    const page = '<html><span id="lbl_NoRecords">No records were found for this month.</span><script src="/_Incapsula_Resource?x=1" async></script></html>'
+    routes({ [ZONING]: [{ body: page }] })
+    await expect(fetchCountyHtml(URL_OK)).resolves.toBe(page)
+  })
+
+  it('stops reading a body as soon as it passes the size limit', async () => {
+    let pulled = 0
+    const chunk = new Uint8Array(1024 * 1024)
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled++
+        controller.enqueue(chunk)
+      },
+    })
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(stream, { headers: { 'content-type': 'application/pdf' } })))
+    await expect(fetchCountyPdf(URL_OK)).rejects.toThrow(/too large/)
+    expect(pulled).toBeLessThan(60)
   })
 
   it('retries once after a dropped connection', async () => {

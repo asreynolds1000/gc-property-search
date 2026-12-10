@@ -40,7 +40,8 @@ interface Paragraph {
  * to the nearest docket line, since multi-line cells are centered on their docket's line.
  */
 export function parseActiveDocketsTsv(tsv: string): ActiveDocketsResult {
-  const paragraphs = groupParagraphs(tsv)
+  const paragraphs = mergeSplitDockets(groupParagraphs(tsv))
+  const warnings: string[] = []
   const allText = paragraphs.map((p) => p.text).join(' ')
   const asOf = allText.match(/as of (\d{1,2}\/\d{1,2}\/\d{4})/i)?.[1] ?? ''
 
@@ -51,7 +52,7 @@ export function parseActiveDocketsTsv(tsv: string): ActiveDocketsResult {
 
   for (const page of pages) {
     const onPage = paragraphs.filter((p) => p.page === page)
-    const anchors = onPage.filter((p) => DOCKET_RE.test(p.text)).sort((a, b) => a.yc - b.yc)
+    const anchors = onPage.filter(isAnchor).sort((a, b) => a.yc - b.yc)
     if (anchors.length === 0) continue
 
     const firstAnchorTop = anchors[0].top
@@ -75,22 +76,37 @@ export function parseActiveDocketsTsv(tsv: string): ActiveDocketsResult {
     const rows = new Map<string, { cells: Record<Column, string[]>; notes: string[] }>()
     for (const a of anchors) {
       const cells = Object.fromEntries(COLUMNS.map((c) => [c, [] as string[]])) as Record<Column, string[]>
-      cells.docket.push(a.text)
+      cells.docket.push(a.text.replace(/\s+/g, ''))
       rows.set(a.text + '@' + a.yc, { cells, notes: [] })
     }
     const anchorKeys = anchors.map((a) => a.text + '@' + a.yc)
 
     const data = onPage
-      .filter((p) => !DOCKET_RE.test(p.text))
+      .filter((p) => !isAnchor(p))
       .filter((p) => p.top >= dataTop - 1)
       .filter((p) => !/^All Dates are Subject to Change/i.test(p.text))
       .sort((a, b) => a.top - b.top || a.left - b.left)
 
+    const anchorGaps = anchors.slice(1).map((a, i) => a.yc - anchors[i].yc).sort((a, b) => a - b)
+    const typicalGap = anchorGaps.length ? anchorGaps[Math.floor(anchorGaps.length / 2)] : 40
+    const maxDistance = Math.max(20, 0.9 * typicalGap)
+    const docketRight = Math.max(...anchors.map((a) => a.right))
+
     for (const p of data) {
-      // Nearest docket line
+      // Text overlapping the docket numbers' own span that is not a docket number means a row we
+      // cannot name. (Subjects start just right of that span, so a short subject is not caught.)
+      if (p.left < docketRight - 1) {
+        warnings.push(`Page ${page}: text in the docket column that is not a docket number: "${p.text}"`)
+        continue
+      }
+      // Nearest docket line, within a row's reach
       let rowIndex = 0
       for (let i = 1; i < anchors.length; i++) {
         if (Math.abs(anchors[i].yc - p.yc) < Math.abs(anchors[rowIndex].yc - p.yc)) rowIndex = i
+      }
+      if (Math.abs(anchors[rowIndex].yc - p.yc) > maxDistance) {
+        warnings.push(`Page ${page}: could not tie "${p.text}" to a docket`)
+        continue
       }
       const row = rows.get(anchorKeys[rowIndex])!
       if (p.right - p.left > 1.5 * columnWidth) {
@@ -120,7 +136,41 @@ export function parseActiveDocketsTsv(tsv: string): ActiveDocketsResult {
   if (!headerSeen) {
     throw new CountyParseError('Active dockets PDF: no docket table found')
   }
-  return { asOf, dockets }
+  return { asOf, dockets, ...(warnings.length > 0 && { warnings }) }
+}
+
+function isAnchor(p: Paragraph): boolean {
+  return DOCKET_RE.test(p.text.replace(/\s+/g, ''))
+}
+
+/** pdftotext can split a docket number into two paragraphs on one line; join them back. */
+function mergeSplitDockets(paragraphs: Paragraph[]): Paragraph[] {
+  const out = [...paragraphs].sort((a, b) => a.page - b.page || a.top - b.top || a.left - b.left)
+  for (let i = 0; i < out.length - 1; i++) {
+    const a = out[i]
+    for (let j = i + 1; j < out.length; j++) {
+      const b = out[j]
+      if (b.page !== a.page || b.top > a.bottom) break
+      const sameLine = Math.abs(a.yc - b.yc) < 2
+      const touching = b.left - a.right >= -1 && b.left - a.right < 6
+      if (sameLine && touching && !isAnchor(a) && DOCKET_RE.test((a.text + b.text).replace(/\s+/g, ''))) {
+        const merged: Paragraph = {
+          page: a.page,
+          text: (a.text + b.text).replace(/\s+/g, ''),
+          left: a.left,
+          right: b.right,
+          top: Math.min(a.top, b.top),
+          bottom: Math.max(a.bottom, b.bottom),
+          xc: (a.left + b.right) / 2,
+          yc: (Math.min(a.top, b.top) + Math.max(a.bottom, b.bottom)) / 2,
+        }
+        out.splice(j, 1)
+        out[i] = merged
+        break
+      }
+    }
+  }
+  return out
 }
 
 function groupParagraphs(tsv: string): Paragraph[] {

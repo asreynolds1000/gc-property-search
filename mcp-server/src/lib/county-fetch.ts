@@ -147,47 +147,50 @@ async function countyFetchOnce(url: string, expect: 'html' | 'pdf', options: Cou
       storeCookies(response.headers)
       const location = response.headers.get('location')
       if (response.status >= 300 && response.status < 400 && location) {
-        await response.arrayBuffer().catch(() => undefined)
+        await discard(response)
         current = new URL(location, current)
         continue
       }
       break
     }
     if (!response) throw new CountySiteError(`No response from ${url}`)
-    if (response.status >= 300 && response.status < 400) {
-      throw new CountySiteError(`County site kept redirecting (more than ${MAX_REDIRECTS} times) for ${url}`)
-    }
-    if (/\/error\.aspx$/i.test(current.pathname)) {
-      throw new CountySiteError(`County site returned its error page for ${url}`)
-    }
-    if (response.status === 403 || response.status === 429) {
-      throw new CountySiteError(
-        `The county site's bot filter is refusing requests right now (HTTP ${response.status}). Wait a few minutes and try again.`,
-      )
-    }
-    if (!response.ok) {
-      throw new CountySiteError(`County site returned HTTP ${response.status} for ${url}`)
+    try {
+      if (response.status >= 300 && response.status < 400) {
+        throw new CountySiteError(`County site kept redirecting (more than ${MAX_REDIRECTS} times) for ${url}`)
+      }
+      if (/\/error\.aspx$/i.test(current.pathname)) {
+        throw new CountySiteError(`County site returned its error page for ${url}`)
+      }
+      if (response.status === 403 || response.status === 429) {
+        throw new CountySiteError(
+          `The county site's bot filter is refusing requests right now (HTTP ${response.status}). Wait a few minutes and try again.`,
+        )
+      }
+      if (!response.ok) {
+        throw new CountySiteError(`County site returned HTTP ${response.status} for ${url}`)
+      }
+      const contentType = response.headers.get('content-type') || ''
+      const wanted = expect === 'pdf' ? 'application/pdf' : 'text/html'
+      if (!contentType.toLowerCase().includes(wanted)) {
+        throw new CountySiteError(`Expected ${wanted} from ${url}, got "${contentType || 'no content type'}"`)
+      }
+      const declared = Number(response.headers.get('content-length') || 0)
+      if (declared > MAX_BYTES) {
+        throw new CountySiteError(`File too large (${declared} bytes): ${url}`)
+      }
+    } catch (error) {
+      await discard(response)
+      throw error
     }
 
-    const contentType = response.headers.get('content-type') || ''
-    const wanted = expect === 'pdf' ? 'application/pdf' : 'text/html'
-    if (!contentType.toLowerCase().includes(wanted)) {
-      throw new CountySiteError(`Expected ${wanted} from ${url}, got "${contentType || 'no content type'}"`)
-    }
-    const declared = Number(response.headers.get('content-length') || 0)
-    if (declared > MAX_BYTES) {
-      throw new CountySiteError(`File too large (${declared} bytes): ${url}`)
-    }
     // The abort timer is still running here, so a stalled body read times out too.
-    const body = Buffer.from(await response.arrayBuffer())
-    if (body.length > MAX_BYTES) {
-      throw new CountySiteError(`File too large (${body.length} bytes): ${url}`)
-    }
+    const body = await readLimited(response, url)
     if (expect === 'html') {
       // Every county page ends with an async Incapsula script tag, so the marker alone means
-      // nothing. A challenge page is a small page with the marker and none of the app's markup.
+      // nothing. Only the challenge page's own markup counts; the endpoint parsers reject any
+      // other page they do not recognize.
       const html = body.toString('utf8')
-      if (/Incapsula incident/i.test(html) || (body.length < 8_000 && html.includes('_Incapsula_Resource'))) {
+      if (/Incapsula incident/i.test(html) || /<iframe[^>]+_Incapsula_Resource/i.test(html)) {
         throw new CountySiteError(`The county site's bot filter served a challenge instead of ${url}. Wait a few minutes and try again.`)
       }
     }
@@ -197,6 +200,34 @@ async function countyFetchOnce(url: string, expect: 'html' | 'pdf', options: Cou
     signal?.removeEventListener('abort', onOuterAbort)
     release()
   }
+}
+
+/** Drop a body we will not read, so its connection closes before the slot is released. */
+async function discard(response: Response): Promise<void> {
+  try {
+    await response.body?.cancel()
+  } catch {
+    // already consumed or closed
+  }
+}
+
+/** Read a body, stopping as soon as it passes the size limit. */
+async function readLimited(response: Response, url: string): Promise<Buffer> {
+  if (!response.body) return Buffer.from(await response.arrayBuffer())
+  const reader = response.body.getReader()
+  const chunks: Uint8Array[] = []
+  let size = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    size += value.byteLength
+    if (size > MAX_BYTES) {
+      await reader.cancel().catch(() => undefined)
+      throw new CountySiteError(`File too large (over ${MAX_BYTES} bytes): ${url}`)
+    }
+    chunks.push(value)
+  }
+  return Buffer.concat(chunks)
 }
 
 export async function fetchCountyHtml(url: string, options?: CountyFetchOptions): Promise<string> {

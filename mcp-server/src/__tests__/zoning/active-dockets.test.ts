@@ -66,6 +66,52 @@ describe('parseActiveDocketsTsv', () => {
     expect(d.subject).toBe('X')
   })
 
+  it('reports no warnings on the real PDF', () => {
+    expect(result.warnings).toBeUndefined()
+  })
+
+  const replaceWord = (tsv: string, word: string, make: (f: string[]) => string[][]) => {
+    const lines = tsv.split('\n')
+    const i = lines.findIndex((l) => l.endsWith(`\t${word}`))
+    lines.splice(i, 1, ...make(lines[i].split('\t')).map((f) => f.join('\t')))
+    return lines.join('\n')
+  }
+
+  it('rebuilds a docket number split into two words or two paragraphs', () => {
+    for (const par of ['same', 'other']) {
+      const tsv = replaceWord(TSV, 'CZ-2026-055', (f) => {
+        const left = Number(f[6])
+        const a = [...f]
+        a[8] = '30'
+        a[11] = 'CZ-2026-'
+        const b = [...f]
+        b[5] = String(Number(f[5]) + 1)
+        b[6] = String(left + 30)
+        b[8] = '10'
+        b[11] = '055'
+        if (par === 'other') b[2] = '999'
+        return [a, b]
+      })
+      const parsed = parseActiveDocketsTsv(tsv)
+      expect(parsed.dockets.map((d) => d.docket)).toContain('CZ-2026-055')
+      expect(parsed.dockets.find((d) => d.docket === 'CZ-2026-055')!.secondReading).toBe('Sent back to P&D 11/17/26 TBD')
+      expect(parsed.warnings).toBeUndefined()
+    }
+  })
+
+  it('warns instead of guessing when a row has no readable docket number', () => {
+    const tsv = replaceWord(TSV, 'CZ-2026-055', (f) => {
+      const g = [...f]
+      g[11] = 'CZ-2O26-055'
+      return [g]
+    })
+    const parsed = parseActiveDocketsTsv(tsv)
+    expect(parsed.dockets.map((d) => d.docket)).not.toContain('CZ-2026-055')
+    expect(parsed.warnings?.join(' ')).toContain('CZ-2O26-055')
+    // its cells must not be added to a neighbour
+    expect(parsed.dockets.find((d) => d.docket === 'CZ-2026-054')!.secondReading).toBe('Approval with Conditions as Amended 11/17/26')
+  })
+
   it('throws when the table header is not there', () => {
     const noHeader = TSV.split('\n')
       .filter((l) => !/\t(Docket|Subject|Request|Hearing|Reading|Recommendation)$/.test(l))

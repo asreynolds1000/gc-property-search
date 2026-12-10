@@ -52,7 +52,7 @@ Runtime: Node.js >= 20, compiled with tsc (NodeNext module resolution). ROD cred
 |------|-------------|------|
 | `search_properties` | Search by owner, PIN, address, or combined. Up to 50 results with zoning/flood. | None |
 | `get_property_details` | Full property details: GIS + zoning + flood + community + tax + zoning history. Includes archive URLs. | None |
-| `get_zoning_history` | Rezoning dockets on one parcel, with outcomes; falls back to the parcel's tax sheet | None |
+| `get_zoning_history` | Rezoning dockets on one parcel, with outcomes; optional fallback to the parcel's tax sheet | None |
 | `search_zoning_dockets` | Search rezoning dockets by owner, street, docket, PIN, tax sheet or year (1970s to now) | None |
 | `get_zoning_docket` | One docket in full: parcels, zoning, staff report, Planning Commission / committee / Council results | None |
 | `get_active_dockets` | Open rezoning cases with reading dates and results so far (needs poppler) | None |
@@ -130,7 +130,7 @@ Full API documentation with endpoints and Python examples:
 | Historical Records | Page counts are approximate | Actual pages may extend a few beyond reported count |
 | Historical Records | Folder names are unpredictable | Must use exact names from list_historical_records |
 | Zoning | County only | Cases inside a city are decided by that city and are absent; empty does not mean none |
-| Zoning | Lots created after a rezoning have no docket | Search owner or street; `get_zoning_history` falls back to the tax sheet |
+| Zoning | Lots created after a rezoning have no docket | Search owner or street, or set `tax_sheet_fallback` on `get_zoning_history` |
 | Zoning | Docket field ignores the letter prefix | The tool searches `2026-060` and filters for `CZ-2026-060`; padding varies (CZ-2019-45) |
 | Zoning | Detail page lags the active-dockets PDF | `get_zoning_docket` adds the PDF row while a docket is open |
 | Zoning | Bot filter on greenvillecounty.org | Max 2 concurrent, 400 ms spacing, cookies kept; docket details, BZA months and PC minutes cached 1 hour; a 403 is reported as a block. About 25 requests in a minute can still trip it |

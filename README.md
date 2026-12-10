@@ -13,7 +13,7 @@ Working notes for agents: `CLAUDE.md`.
 |------|-------------|------|
 | `search_properties` | Search by owner, PIN, address, or combined (up to 50 results) | None |
 | `get_property_details` | Full property details: GIS + zoning + flood + tax + zoning history | None |
-| `get_zoning_history` | Rezoning dockets on one parcel, with outcomes; falls back to the parcel's tax sheet | None |
+| `get_zoning_history` | Rezoning dockets on one parcel, with outcomes; optional fallback to the parcel's tax sheet | None |
 | `search_zoning_dockets` | Search rezoning dockets by owner, street, docket, PIN, tax sheet or year (1970s to now) | None |
 | `get_zoning_docket` | One docket in full: parcels, zoning, staff report, Planning Commission / committee / Council results | None |
 | `get_active_dockets` | Open rezoning cases with reading dates and results so far (needs poppler) | None |

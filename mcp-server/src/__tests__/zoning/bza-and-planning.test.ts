@@ -66,6 +66,19 @@ describe('parseFolderListing', () => {
     expect(folders[0]).toBe('2014 Minutes')
   })
 
+  it('reads links with double-quoted attributes in any order', () => {
+    const html = fixture('pc-folder-2026-agendas.html').replace(
+      /<a class='dirLink' target='_blank' href='([^']+)'>/,
+      '<a href="$1" target="_blank" class="dirLink">',
+    )
+    expect(parseFolderListing(html).files).toHaveLength(11)
+  })
+
+  it('throws on a row that is neither a folder nor a file, instead of reporting an empty folder', () => {
+    const html = fixture('pc-folder-2026-agendas.html').replace(/<tbody>[\s\S]*<\/tbody>/, '<tbody><tr><td>An error occurred while listing files.</td></tr></tbody>')
+    expect(() => parseFolderListing(html)).toThrow(/does not recognize/)
+  })
+
   it('throws on a page without the file table', () => {
     expect(() => parseFolderListing('<html><body>Error</body></html>')).toThrow(CountyParseError)
   })

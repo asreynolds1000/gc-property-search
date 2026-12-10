@@ -1,6 +1,6 @@
 import { COUNTY_ORIGIN, CountyParseError, fetchCountyHtml } from '../county-fetch.js'
 import { TtlCache, cleanText, decodeEntities, extractPins } from '../settle.js'
-import type { DocketDetail, DocketGridResult, DocketGridRow, DocketOutcome, DocketSummary } from '../../types/zoning.js'
+import type { DocketDetail, DocketGridResult, DocketGridRow, DocketOutcome, DocketSummary, ZoningCase } from '../../types/zoning.js'
 
 export const ZONING_APP_URL = `${COUNTY_ORIGIN}/apps/zoning`
 
@@ -119,6 +119,24 @@ function compareDockets(a: DocketSummary, b: DocketSummary): number {
   const na = Number(a.docketNumber.match(/(\d+)\s*$/)?.[1] ?? 0)
   const nb = Number(b.docketNumber.match(/(\d+)\s*$/)?.[1] ?? 0)
   return nb - na
+}
+
+/** The parcel-history shape (kept from before 1.2.0, with additions). */
+export function toZoningCase(d: DocketSummary, matchedBy?: 'pin' | 'tax_sheet'): ZoningCase {
+  return {
+    recId: d.recId,
+    year: d.year,
+    docketNumber: d.docketNumber,
+    description: d.streets.join('; '),
+    ...(d.outcome?.value && { action: d.outcome.value }),
+    ...(d.outcome?.date && { actionDate: d.outcome.date }),
+    detailUrl: d.detailUrl,
+    ...(d.owners.length > 0 && { owner: d.owners.join('; ') }),
+    ...(d.outcome && { outcome: d.outcome }),
+    ...(d.outcomeError && { outcomeError: d.outcomeError }),
+    parcels: d.parcels,
+    ...(matchedBy && { matchedBy }),
+  }
 }
 
 export function detailUrl(recId: string): string {

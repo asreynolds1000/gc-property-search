@@ -9,6 +9,7 @@ import {
   parseDocketDetail,
   parseDocketGrid,
   sameDocket,
+  toZoningCase,
 } from '../../lib/zoning/dockets.js'
 import { CountyParseError } from '../../lib/county-fetch.js'
 
@@ -135,5 +136,25 @@ describe('docket numbers', () => {
     expect(sameDocket('CZ-2026-060', '2026-60')).toBe(true)
     expect(sameDocket('CB-2026-060', 'CZ-2026-060')).toBe(false)
     expect(sameDocket('CZ-2026-061', 'CZ-2026-060')).toBe(false)
+  })
+})
+
+describe('toZoningCase', () => {
+  it('keeps the parcel-history fields callers read before 1.2.0', () => {
+    const [d] = groupDockets(parseDocketGrid(fixture('docket-grid.html')).rows.filter((r) => r.docketNumber === 'CZ-2025-008'))
+    d.outcome = { stage: 'council', value: 'APPROVED AS AMENDED', date: '03/04/2025', final: true }
+    const c = toZoningCase(d)
+    expect(c).toMatchObject({
+      recId: '8182',
+      year: '2025',
+      docketNumber: 'CZ-2025-008',
+      action: 'APPROVED AS AMENDED',
+      actionDate: '03/04/2025',
+      detailUrl: 'https://www.greenvillecounty.org/apps/zoning/Details.aspx?RecID=8182',
+      owner: 'Judson Mill Ventures, LLC',
+    })
+    expect(c.description).toContain('701 Easley Bridge Rd.')
+    expect(c.matchedBy).toBeUndefined()
+    expect(toZoningCase(d, 'tax_sheet').matchedBy).toBe('tax_sheet')
   })
 })

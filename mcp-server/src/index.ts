@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { GreenvilleGIS } from './lib/api/gis-client.js'
 import { GreenvilleROD } from './lib/api/rod-client.js'
 import { parseTaxDetailsHtml } from './lib/parsers/tax-details.js'
-import { searchDockets, groupDockets } from './lib/zoning/dockets.js'
+import { searchDockets, groupDockets, toZoningCase } from './lib/zoning/dockets.js'
 import { registerZoningTools } from './tools/zoning-tools.js'
 import { fetchTaxDetailsHtml, fetchVehicleTaxResultsHtml, fetchVehicleTaxDetailsHtml, fetchOtherTaxResultsHtml, fetchOtherTaxDetailsHtml } from './lib/fetchers.js'
 import { parseVehicleTaxResultsHtml, parseVehicleTaxDetailHtml } from './lib/parsers/vehicle-tax.js'
@@ -164,7 +164,7 @@ server.tool(
         geometry ? gis.getFloodZone(geometry).catch(() => 'Unknown') : 'Unknown',
         geometry ? gis.getCommunityInfo(geometry).catch(() => ({})) : {},
         fetchTaxDetailsHtml(pin).catch(() => null),
-        searchDockets({ pin }).then((r) => ({ dockets: groupDockets(r.rows) }), (e: unknown) => ({ error: e instanceof Error ? e.message : String(e) })),
+        searchDockets({ pin }).then((r) => ({ dockets: groupDockets(r.rows).map((d) => toZoningCase(d)) }), (e: unknown) => ({ error: e instanceof Error ? e.message : String(e) })),
       ])
 
       // Parse fetched HTML

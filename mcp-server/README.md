@@ -72,7 +72,7 @@ Unincorporated Greenville County only: cases inside a city (Greer, Mauldin, Simp
 
 | Tool | Description |
 |------|-------------|
-| `get_zoning_history` | Rezoning dockets on one parcel, with each docket's outcome. If the PIN finds nothing (common for lots created after the rezoning), searches the parcel's tax sheet and labels those results. |
+| `get_zoning_history` | Rezoning dockets on one parcel, with each docket's outcome. With `tax_sheet_fallback`, searches the parcel's tax sheet when the PIN finds nothing (common for lots created after the rezoning) and labels those results. |
 | `search_zoning_dockets` | Search rezoning dockets (CZ-) by owner, street, docket number, PIN, tax sheet or year. Owner and street match any part of the text; a blank year searches all years. Optional outcomes. |
 | `get_zoning_docket` | One docket in full: parcels, current and requested zoning, area plan, staff report and map links, Planning Commission / committee / Council results. Adds the open-case row when the docket is still open. |
 | `get_active_dockets` | Every open rezoning case from the county's Active Zoning Dockets PDF: hearing and reading dates, staff, Planning Commission, committee and Council results so far. |
@@ -119,7 +119,7 @@ Set credentials via environment variables:
 - **ROD portal authentication** could change at any time. Session management handles cookie-based auth with automatic retry on session expiry.
 - **Archive page tool requires poppler** (`pdftoppm`) for PDF-to-PNG conversion, and `get_active_dockets` and `search_planning_commission` need its `pdftotext`. Other tools work without it.
 - **The county zoning site sits behind a bot filter.** The tools send at most 2 requests at a time and keep the filter's cookies, but a burst can still get them refused for a few minutes. They then return an error that says so, never an empty result.
-- **Rezoning dockets are filed on the parcel as it existed then.** A lot created later usually has no docket of its own; search by owner or street, or let `get_zoning_history` fall back to the tax sheet.
+- **Rezoning dockets are filed on the parcel as it existed then.** A lot created later usually has no docket of its own; search by owner or street, or set `tax_sheet_fallback` on `get_zoning_history`.
 - **GIS addresses lack street suffixes** (St, Ct, Dr). Use the `fullAddress` field from tax system disambiguation when available.
 - **ROD search returns max 100 results.** Use `date_from`/`date_to` to narrow large result sets.
 - **Name format varies by system:** GIS uses "LAST FIRST", ROD uses "Last First", vehicle tax uses "LAST FIRST".

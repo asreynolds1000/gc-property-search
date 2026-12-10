@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { settleWithin, startDeadline, type Deadline } from '../lib/settle.js'
-import { findDocket, getDocketDetail, groupDockets, sameDocket, searchDockets } from '../lib/zoning/dockets.js'
+import { findDocket, getDocketDetail, groupDockets, sameDocket, searchDockets, toZoningCase } from '../lib/zoning/dockets.js'
 import { ACTIVE_DOCKETS_URL, filterActiveDockets, getActiveDockets } from '../lib/zoning/active-dockets.js'
 import { getBzaMonth, matchesQuery } from '../lib/zoning/bza.js'
 import { getPdfText, listYearFiles, searchText } from '../lib/zoning/planning-commission.js'
@@ -50,37 +50,30 @@ export function registerZoningTools(server: McpServer): void {
     {
       title: 'Zoning history for one parcel',
       description:
-        'Rezoning dockets filed on one parcel, by PIN, with each docket\'s outcome. A docket is filed on the parcel as it existed then, so a lot carved out later usually shows nothing: when the PIN finds nothing, this searches the same tax sheet (first 6 digits of the PIN), as the county advises for older records, and labels those results. To search by owner or street instead, use search_zoning_dockets. ' +
+        'Rezoning dockets filed on one parcel, by PIN, as a list: docket number, year, street, latest result (action, actionDate) and detail URL, plus owner, outcome stage and parcels. A docket is filed on the parcel as it existed then, so a lot carved out later usually shows nothing. Set tax_sheet_fallback to search the parcel\'s tax sheet (first 6 digits of the PIN) when the PIN finds nothing, as the county advises for older records; those entries are marked matchedBy "tax_sheet" and may be neighbouring parcels. To search by owner or street, use search_zoning_dockets. ' +
         SCOPE_NOTE,
       inputSchema: {
         pin: z.string().describe('Property PIN, e.g. 0544020103500'),
-        include_outcomes: z.boolean().optional().describe('Fetch each docket\'s outcome (default true, up to 10 dockets)'),
+        include_outcomes: z.boolean().optional().describe('Fetch each docket\'s result (default true, first 10 dockets)'),
+        tax_sheet_fallback: z.boolean().optional().describe('When the PIN finds nothing, search its tax sheet instead (default false)'),
       },
       annotations: READ_ONLY,
     },
-    async ({ pin, include_outcomes }, extra) => {
+    async ({ pin, include_outcomes, tax_sheet_fallback }, extra) => {
       const dl = startDeadline(DEADLINE_MS, extra.signal)
       try {
         let matchedBy: 'pin' | 'tax_sheet' = 'pin'
         let result = await searchDockets({ pin }, dl.signal)
-        if (result.rows.length === 0 && /^\d{13}$/.test(pin.trim())) {
+        if (result.rows.length === 0 && tax_sheet_fallback && /^\d{13}$/.test(pin.trim())) {
           result = await searchDockets({ taxSheet: pin.trim().slice(0, 6) }, dl.signal)
           matchedBy = 'tax_sheet'
         }
         const dockets = groupDockets(result.rows)
-        let incomplete: string[] = []
-        if (include_outcomes !== false) incomplete = await addOutcomes(dockets.slice(0, 10), dl)
-        return json({
-          pin,
-          matchedBy,
-          ...(matchedBy === 'tax_sheet' && {
-            note: `No docket names this PIN. These dockets are on the same tax sheet (${pin.trim().slice(0, 6)}) and may be other parcels.`,
-          }),
-          totalRecords: result.totalRecords,
-          ...(include_outcomes !== false && dockets.length > 10 && { outcomesFor: 'first 10 dockets' }),
-          dockets,
-          ...(incomplete.length > 0 && { incomplete }),
-        })
+        if (include_outcomes !== false) {
+          await addOutcomes(dockets.slice(0, 10), dl)
+          for (const d of dockets.slice(10)) d.outcomeError = 'Not fetched: results cover the first 10 dockets'
+        }
+        return json(dockets.map((d) => toZoningCase(d, matchedBy === 'tax_sheet' ? 'tax_sheet' : undefined)))
       } catch (error) {
         return fail('Error fetching zoning history', error)
       } finally {
@@ -234,6 +227,7 @@ export function registerZoningTools(server: McpServer): void {
           sourceUrl: ACTIVE_DOCKETS_URL,
           count: dockets.length,
           totalOpen: result.dockets.length,
+          ...(result.warnings && { warnings: result.warnings }),
           dockets,
           note: 'The county says all dates are subject to change.',
         })

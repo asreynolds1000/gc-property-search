@@ -1,3 +1,26 @@
+/**
+ * One docket in a parcel's zoning history (get_zoning_history, get_property_details). The first
+ * fields keep the shape these tools returned before 1.2.0; the rest are additions.
+ */
+export interface ZoningCase {
+  recId: string
+  year: string
+  docketNumber: string
+  /** Street or frontage text from the county grid. */
+  description?: string
+  /** The latest result (Council action, else committee, else Planning Commission). */
+  action?: string
+  /** Council final date, when there is one. */
+  actionDate?: string
+  detailUrl: string
+  owner?: string
+  outcome?: DocketOutcome
+  outcomeError?: string
+  parcels?: DocketSummary['parcels']
+  /** 'tax_sheet' when the PIN matched nothing and the parcel's tax sheet was searched instead. */
+  matchedBy?: 'pin' | 'tax_sheet'
+}
+
 /** One row of the county docket search grid (one per parcel). */
 export interface DocketGridRow {
   recId: string
@@ -95,6 +118,8 @@ export interface ActiveDocket {
 export interface ActiveDocketsResult {
   asOf: string
   dockets: ActiveDocket[]
+  /** Text the parser could not tie to a docket. Present means the table needs a human look. */
+  warnings?: string[]
 }
 
 /** One Board of Zoning Appeals case from the monthly hearing page. */

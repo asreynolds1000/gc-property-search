@@ -14,33 +14,42 @@ export function folderUrl(path: string): string {
   return `${PLANNING_DIR_URL}?d=PlanningAgendas&f=${encodeURIComponent(path)}`
 }
 
-/** Parse a Planning Commission directory page into sub-folders and files. */
+/**
+ * Parse a Planning Commission directory page into sub-folders and files. Every row must be a
+ * folder link (back to Default.aspx) or a file link (to Details.aspx); any other row throws, so an
+ * error row is never read as an empty folder.
+ */
 export function parseFolderListing(html: string): FolderListing {
-  if (!/class="TableHeader/i.test(html)) {
+  if (!/class=["']TableHeader/i.test(html)) {
     throw new CountyParseError('Planning Commission folder page has no file table')
   }
   const tbodyStart = html.search(/<tbody>/i)
-  const body = tbodyStart >= 0 ? html.slice(tbodyStart, html.indexOf('</tbody>', tbodyStart)) : html
+  if (tbodyStart < 0) throw new CountyParseError('Planning Commission folder page has no table body')
+  const tbodyEnd = html.indexOf('</tbody>', tbodyStart)
+  const body = html.slice(tbodyStart, tbodyEnd < 0 ? undefined : tbodyEnd)
   const folders: string[] = []
   const files: FolderListing['files'] = []
   for (const tr of body.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)) {
     const rowHtml = tr[1]
     const cells = [...rowHtml.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((m) => m[1])
     if (cells.length === 0) continue
-    const link = rowHtml.match(/<a[^>]*class='dirLink'[^>]*href='([^']+)'[^>]*>([\s\S]*?)<\/a>/i)
-    // Sub-folders link back to Default.aspx; files link to Details.aspx.
-    if (link && /^Default\.aspx/i.test(link[1])) {
-      folders.push(cleanText(link[2]))
-    } else if (link) {
+    const link = [...rowHtml.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)].find((m) => /class=["']dirLink["']/i.test(m[1]))
+    const href = link?.[1].match(/href=(["'])(.*?)\1/i)?.[2]
+    if (!link || !href) {
+      throw new CountyParseError(`Planning Commission folder page has a row it does not recognize: "${cleanText(rowHtml).slice(0, 120)}"`)
+    }
+    const name = cleanText(link[2])
+    if (/^Default\.aspx/i.test(href)) {
+      folders.push(name)
+    } else if (/^Details\.aspx/i.test(href)) {
       files.push({
-        name: cleanText(link[2]),
-        url: new URL(decodeEntities(link[1]), PLANNING_DIR_URL).toString(),
+        name,
+        url: new URL(decodeEntities(href), PLANNING_DIR_URL).toString(),
         size: cleanText(cells[1] ?? ''),
         lastUpdated: cleanText(cells[3] ?? ''),
       })
     } else {
-      const name = cleanText(cells[0])
-      if (name) folders.push(name)
+      throw new CountyParseError(`Planning Commission folder page links somewhere unexpected: ${href}`)
     }
   }
   return { folders, files }
