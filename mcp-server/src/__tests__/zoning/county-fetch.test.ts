@@ -122,6 +122,15 @@ describe('settleWithin', () => {
     expect(b.incomplete).toBe(true)
   })
 
+  it('does not call an early failure incomplete when a slower task hits the deadline', async () => {
+    const failsFast = async () => { throw new Error('county error page') }
+    const slow = (signal: AbortSignal) =>
+      new Promise<string>((_, reject) => signal.addEventListener('abort', () => reject(new Error('aborted'))))
+    const [a, b] = await settleWithin([failsFast, slow], 30)
+    expect(a).toEqual({ error: 'county error page' })
+    expect(b.incomplete).toBe(true)
+  })
+
   it('reports a failure that is not a timeout as an error', async () => {
     const [r] = await settleWithin([async () => { throw new Error('boom') }], 1000)
     expect(r).toEqual({ error: 'boom' })
@@ -141,5 +150,7 @@ describe('text helpers', () => {
 
   it('cleans markup and entities', () => {
     expect(cleanText('<td>November&nbsp;2026 &amp; <b>more</b></td>')).toBe('November 2026 & more')
+    expect(cleanText('literal &amp;lt; stays')).toBe('literal &lt; stays')
+    expect(cleanText('&#39;quoted&#x27; &unknown;')).toBe("'quoted' &unknown;")
   })
 })

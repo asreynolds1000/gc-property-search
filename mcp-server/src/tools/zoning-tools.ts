@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
-import { settleWithin } from '../lib/settle.js'
+import { settleWithin, startDeadline, type Deadline } from '../lib/settle.js'
 import { findDocket, getDocketDetail, groupDockets, sameDocket, searchDockets } from '../lib/zoning/dockets.js'
 import { ACTIVE_DOCKETS_URL, filterActiveDockets, getActiveDockets } from '../lib/zoning/active-dockets.js'
 import { getBzaMonth, matchesQuery } from '../lib/zoning/bza.js'
@@ -26,11 +26,11 @@ function fail(prefix: string, error: unknown) {
 }
 
 /** Attach each docket's outcome from its detail page, within the deadline. */
-async function addOutcomes(dockets: DocketSummary[], signal?: AbortSignal): Promise<string[]> {
+async function addOutcomes(dockets: DocketSummary[], dl: Deadline): Promise<string[]> {
   const settled = await settleWithin(
     dockets.map((d) => (s: AbortSignal) => getDocketDetail(d.recId, s)),
-    DEADLINE_MS,
-    signal,
+    dl.remaining(),
+    dl.signal,
   )
   const incomplete: string[] = []
   settled.forEach((r, i) => {
@@ -59,16 +59,17 @@ export function registerZoningTools(server: McpServer): void {
       annotations: READ_ONLY,
     },
     async ({ pin, include_outcomes }, extra) => {
+      const dl = startDeadline(DEADLINE_MS, extra.signal)
       try {
         let matchedBy: 'pin' | 'tax_sheet' = 'pin'
-        let result = await searchDockets({ pin }, extra.signal)
+        let result = await searchDockets({ pin }, dl.signal)
         if (result.rows.length === 0 && /^\d{13}$/.test(pin.trim())) {
-          result = await searchDockets({ taxSheet: pin.trim().slice(0, 6) }, extra.signal)
+          result = await searchDockets({ taxSheet: pin.trim().slice(0, 6) }, dl.signal)
           matchedBy = 'tax_sheet'
         }
         const dockets = groupDockets(result.rows)
         let incomplete: string[] = []
-        if (include_outcomes !== false) incomplete = await addOutcomes(dockets.slice(0, 10), extra.signal)
+        if (include_outcomes !== false) incomplete = await addOutcomes(dockets.slice(0, 10), dl)
         return json({
           pin,
           matchedBy,
@@ -76,11 +77,14 @@ export function registerZoningTools(server: McpServer): void {
             note: `No docket names this PIN. These dockets are on the same tax sheet (${pin.trim().slice(0, 6)}) and may be other parcels.`,
           }),
           totalRecords: result.totalRecords,
+          ...(include_outcomes !== false && dockets.length > 10 && { outcomesFor: 'first 10 dockets' }),
           dockets,
           ...(incomplete.length > 0 && { incomplete }),
         })
       } catch (error) {
         return fail('Error fetching zoning history', error)
+      } finally {
+        dl.done()
       }
     },
   )
@@ -106,6 +110,7 @@ export function registerZoningTools(server: McpServer): void {
       annotations: READ_ONLY,
     },
     async ({ owner, street, docket, pin, tax_sheet, year, include_outcomes, max_results }, extra) => {
+      const dl = startDeadline(DEADLINE_MS, extra.signal)
       try {
         if (![owner, street, docket, pin, tax_sheet, year].some((v) => v?.trim())) {
           return fail('search_zoning_dockets', new Error('Give at least one of owner, street, docket, pin, tax_sheet or year'))
@@ -115,13 +120,24 @@ export function registerZoningTools(server: McpServer): void {
             return fail('search_zoning_dockets', new Error(`${name} must be at least 3 characters`))
           }
         }
-        const result = await searchDockets({ owner, street, docket, pin, taxSheet: tax_sheet, year }, extra.signal)
-        const rows = docket?.trim() ? result.rows.filter((r) => sameDocket(r.docketNumber, docket)) : result.rows
-        const all = groupDockets(rows)
+        let result
+        if (docket?.trim()) {
+          // The docket field is exact and padding varies, so try the variants, then apply the
+          // other filters to what comes back.
+          const found = (await findDocket(docket, dl.signal)).result
+          const has = (value: string, want?: string) => !want?.trim() || value.toLowerCase().includes(want.trim().toLowerCase())
+          const rows = found.rows.filter(
+            (r) => has(r.owner, owner) && has(r.street, street) && has(r.pinText, pin) && has(r.taxSheet, tax_sheet) && has(r.year, year),
+          )
+          result = { totalRecords: rows.length, rows }
+        } else {
+          result = await searchDockets({ owner, street, pin, taxSheet: tax_sheet, year }, dl.signal)
+        }
+        const all = groupDockets(result.rows)
         const limit = max_results ?? 50
         const dockets = all.slice(0, limit)
         let incomplete: string[] = []
-        if (include_outcomes) incomplete = await addOutcomes(dockets.slice(0, 25), extra.signal)
+        if (include_outcomes) incomplete = await addOutcomes(dockets.slice(0, 25), dl)
         return json({
           totalRecords: result.totalRecords,
           docketCount: all.length,
@@ -132,6 +148,8 @@ export function registerZoningTools(server: McpServer): void {
         })
       } catch (error) {
         return fail('Error searching zoning dockets', error)
+      } finally {
+        dl.done()
       }
     },
   )
@@ -150,13 +168,14 @@ export function registerZoningTools(server: McpServer): void {
       annotations: READ_ONLY,
     },
     async ({ docket, rec_id }, extra) => {
+      const dl = startDeadline(DEADLINE_MS, extra.signal)
       try {
         let recId = rec_id?.trim()
         let parcels: DocketSummary['parcels'] | undefined
         let matchedDocket: string | undefined
         if (!recId) {
           if (!docket?.trim()) return fail('get_zoning_docket', new Error('Give docket or rec_id'))
-          const found = await findDocket(docket, extra.signal)
+          const found = await findDocket(docket, dl.signal)
           const grouped = groupDockets(found.result.rows)
           if (grouped.length === 0) {
             return json({ docket, found: false, note: 'No docket with this number (tried with and without zero padding).' })
@@ -165,13 +184,13 @@ export function registerZoningTools(server: McpServer): void {
           parcels = grouped[0].parcels
           matchedDocket = found.docketNumber
         }
-        const detail = await getDocketDetail(recId, extra.signal)
+        const detail = await getDocketDetail(recId, dl.signal)
         let active: unknown
         let activeError: string | undefined
         if (!detail.outcome.final) {
           try {
-            const list = await getActiveDockets(extra.signal)
-            active = list.dockets.find((d) => d.docket.toUpperCase() === detail.docketNumber.toUpperCase())
+            const list = await getActiveDockets(dl.signal)
+            active = list.dockets.find((d) => sameDocket(d.docket, detail.docketNumber))
             if (active) active = { asOf: list.asOf, ...(active as object) }
           } catch (error) {
             activeError = error instanceof Error ? error.message : String(error)
@@ -186,6 +205,8 @@ export function registerZoningTools(server: McpServer): void {
         })
       } catch (error) {
         return fail('Error fetching zoning docket', error)
+      } finally {
+        dl.done()
       }
     },
   )
@@ -204,8 +225,9 @@ export function registerZoningTools(server: McpServer): void {
       annotations: READ_ONLY,
     },
     async ({ query }, extra) => {
+      const dl = startDeadline(DEADLINE_MS, extra.signal)
       try {
-        const result = await getActiveDockets(extra.signal)
+        const result = await getActiveDockets(dl.signal)
         const dockets = filterActiveDockets(result.dockets, query)
         return json({
           asOf: result.asOf,
@@ -217,6 +239,8 @@ export function registerZoningTools(server: McpServer): void {
         })
       } catch (error) {
         return fail('Error fetching active dockets', error)
+      } finally {
+        dl.done()
       }
     },
   )
@@ -237,6 +261,7 @@ export function registerZoningTools(server: McpServer): void {
       annotations: READ_ONLY,
     },
     async ({ year, month, query }, extra) => {
+      const dl = startDeadline(DEADLINE_MS, extra.signal)
       try {
         const now = new Date()
         const y = year ?? now.getFullYear()
@@ -245,8 +270,8 @@ export function registerZoningTools(server: McpServer): void {
         const months = month ? [month] : Array.from({ length: lastMonth }, (_, i) => i + 1)
         const settled = await settleWithin(
           months.map((m) => (s: AbortSignal) => getBzaMonth(y, m, s)),
-          DEADLINE_MS,
-          extra.signal,
+          dl.remaining(),
+          dl.signal,
         )
         const monthStatus = months.map((m, i) => {
           const r = settled[i]
@@ -266,6 +291,8 @@ export function registerZoningTools(server: McpServer): void {
         })
       } catch (error) {
         return fail('Error searching BZA cases', error)
+      } finally {
+        dl.done()
       }
     },
   )
@@ -286,16 +313,20 @@ export function registerZoningTools(server: McpServer): void {
       annotations: READ_ONLY,
     },
     async ({ year, kind, query }, extra) => {
+      const dl = startDeadline(DEADLINE_MS, extra.signal)
       try {
         const y = year ?? new Date().getFullYear()
         const kinds: Array<'agenda' | 'minutes'> = kind === 'both' ? ['agenda', 'minutes'] : [kind ?? 'minutes']
-        const files: PlanningFile[] = (await Promise.all(kinds.map((k) => listYearFiles(k, y, extra.signal)))).flat()
-        if (!query?.trim()) return json({ year: y, count: files.length, files })
+        const listings = await Promise.all(kinds.map((k) => listYearFiles(k, y, dl.signal)))
+        const files: PlanningFile[] = listings.flatMap((l) => l.files)
+        const missing = kinds.filter((_, i) => !listings[i].folder)
+        const missingNote = missing.length > 0 ? { missingFolders: missing.map((k) => `No ${k} folder for ${y} on the county site yet`) } : {}
+        if (!query?.trim()) return json({ year: y, count: files.length, ...missingNote, files })
 
         const settled = await settleWithin(
           files.map((f) => (s: AbortSignal) => getPdfText(f.url, s)),
-          DEADLINE_MS,
-          extra.signal,
+          dl.remaining(),
+          dl.signal,
         )
         const MAX_TOTAL = 20_000
         let used = 0
@@ -334,6 +365,7 @@ export function registerZoningTools(server: McpServer): void {
         return json({
           year: y,
           query,
+          ...missingNote,
           ...(unreadCount > 0 && { warning: `${unreadCount} of ${files.length} files could not be read, so this result is partial.` }),
           filesSearched: files.length - unreadCount,
           filesTotal: files.length,
@@ -345,6 +377,8 @@ export function registerZoningTools(server: McpServer): void {
         })
       } catch (error) {
         return fail('Error searching Planning Commission files', error)
+      } finally {
+        dl.done()
       }
     },
   )

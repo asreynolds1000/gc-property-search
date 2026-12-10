@@ -37,7 +37,7 @@ mcp-server/
       fetchers.ts             # HTML fetch helpers with 30s timeouts
       rod-archive.ts          # Scanned archive PDF→PNG pipeline
       historical-records.ts   # Historical Records Search URL builder + JPG fetcher
-      parsers/                # HTML parsers (tax, zoning, vehicle, other, historical-records)
+      parsers/                # HTML parsers (tax, vehicle, other, historical-records)
     tools/zoning-tools.ts # 6 zoning tools (registerTool, read-only annotations)
     types/                # TypeScript interfaces
     __tests__/            # Unit tests

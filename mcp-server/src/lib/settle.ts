@@ -5,10 +5,35 @@ export interface Settled<T> {
   incomplete?: boolean
 }
 
+/** One time budget for a whole tool call, shared by every request it makes. */
+export interface Deadline {
+  signal: AbortSignal
+  remaining(): number
+  done(): void
+}
+
+export function startDeadline(ms: number, outer?: AbortSignal): Deadline {
+  const controller = new AbortController()
+  const end = Date.now() + ms
+  const onOuterAbort = () => controller.abort(new Error('Cancelled'))
+  if (outer?.aborted) controller.abort(new Error('Cancelled'))
+  outer?.addEventListener('abort', onOuterAbort, { once: true })
+  const timer = setTimeout(() => controller.abort(new Error('Deadline reached')), ms)
+  return {
+    signal: controller.signal,
+    remaining: () => Math.max(0, end - Date.now()),
+    done: () => {
+      clearTimeout(timer)
+      outer?.removeEventListener('abort', onOuterAbort)
+    },
+  }
+}
+
 /**
  * Run tasks together and stop waiting after `deadlineMs`. Finished tasks keep their results;
  * the rest are aborted and marked incomplete, so a slow county site returns a partial answer
- * inside the MCP client's request timeout instead of nothing.
+ * inside the MCP client's request timeout instead of nothing. A task that failed on its own,
+ * before any abort, keeps its error and is not marked incomplete.
  */
 export async function settleWithin<T>(
   tasks: Array<(signal: AbortSignal) => Promise<T>>,
@@ -22,12 +47,18 @@ export async function settleWithin<T>(
   const timer = setTimeout(() => controller.abort(new Error('Deadline reached')), deadlineMs)
 
   try {
-    const results = await Promise.allSettled(tasks.map((task) => task(controller.signal)))
-    return results.map((r): Settled<T> => {
-      if (r.status === 'fulfilled') return { value: r.value }
-      const message = r.reason instanceof Error ? r.reason.message : String(r.reason)
-      return controller.signal.aborted ? { error: message, incomplete: true } : { error: message }
-    })
+    return await Promise.all(
+      tasks.map((task) =>
+        task(controller.signal).then(
+          (value): Settled<T> => ({ value }),
+          (reason): Settled<T> => {
+            const error = reason instanceof Error ? reason.message : String(reason)
+            // Judge at the moment this task failed, not after every task has settled.
+            return controller.signal.aborted ? { error, incomplete: true } : { error }
+          },
+        ),
+      ),
+    )
   } finally {
     clearTimeout(timer)
     outer?.removeEventListener('abort', onOuterAbort)
@@ -39,16 +70,17 @@ export function cleanText(html: string): string {
   return decodeEntities(html.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim()
 }
 
+const NAMED_ENTITIES: Record<string, string> = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
+
+/** Decode HTML entities in one pass, so "&amp;lt;" stays "&lt;". */
 export function decodeEntities(text: string): string {
-  return text
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'")
-    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCharCode(parseInt(n, 16)))
+  return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, name: string) => {
+    if (name[0] === '#') {
+      const code = name[1].toLowerCase() === 'x' ? parseInt(name.slice(2), 16) : Number(name.slice(1))
+      return Number.isFinite(code) ? String.fromCharCode(code) : whole
+    }
+    return NAMED_ENTITIES[name.toLowerCase()] ?? whole
+  })
 }
 
 /** Pull parcel numbers out of free text ("Portion of 0117000401800", "P004000100100 and ..."). */

@@ -50,14 +50,21 @@ export async function listFolder(path: string, signal?: AbortSignal): Promise<Fo
   return parseFolderListing(await fetchCountyHtml(folderUrl(path), { signal }))
 }
 
-/** Folder names vary ("2026 Agendas", "2018 agendas"), so find the year's folder by listing its parent. */
-export async function listYearFiles(kind: 'agenda' | 'minutes', year: number, signal?: AbortSignal): Promise<PlanningFile[]> {
+/**
+ * Folder names vary ("2026 Agendas", "2018 agendas"), so find the year's folder by listing its
+ * parent. `folder` is undefined when the county has no folder for that year.
+ */
+export async function listYearFiles(
+  kind: 'agenda' | 'minutes',
+  year: number,
+  signal?: AbortSignal,
+): Promise<{ folder?: string; files: PlanningFile[] }> {
   const parent = kind === 'agenda' ? '//Agenda' : '//Minutes'
   const listing = await listFolder(parent, signal)
   const folder = listing.folders.find((f) => f.trim().startsWith(String(year)))
-  if (!folder) return []
+  if (!folder) return { files: [] }
   const inner = await listFolder(`${parent}//${folder}`, signal)
-  return inner.files.map((f) => ({ ...f, kind }))
+  return { folder, files: inner.files.map((f) => ({ ...f, kind })) }
 }
 
 // PDF text cache: county minutes do not change once posted.
