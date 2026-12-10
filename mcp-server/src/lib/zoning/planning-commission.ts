@@ -1,6 +1,6 @@
 import { COUNTY_ORIGIN, CountyParseError, fetchCountyHtml, fetchCountyPdf } from '../county-fetch.js'
 import { pdfToText } from '../pdf-text.js'
-import { cleanText, decodeEntities } from '../settle.js'
+import { TtlCache, cleanText, decodeEntities } from '../settle.js'
 import type { PlanningFile, PlanningItem } from '../../types/zoning.js'
 
 export const PLANNING_DIR_URL = `${COUNTY_ORIGIN}/apps/DirectoryListingGC/Default.aspx`
@@ -68,15 +68,14 @@ export async function listYearFiles(
 }
 
 // PDF text cache: county minutes do not change once posted.
-const TEXT_TTL_MS = 60 * 60 * 1000
-const textCache = new Map<string, { text: string; at: number }>()
+const textCache = new TtlCache<string>(60 * 60 * 1000, 100)
 
 export async function getPdfText(url: string, signal?: AbortSignal): Promise<string> {
   const hit = textCache.get(url)
-  if (hit && Date.now() - hit.at < TEXT_TTL_MS) return hit.text
+  if (hit !== undefined) return hit
   const pdf = await fetchCountyPdf(url, { signal })
   const text = await pdfToText(pdf, 'layout', signal)
-  textCache.set(url, { text, at: Date.now() })
+  textCache.set(url, text)
   return text
 }
 

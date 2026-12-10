@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { CountySiteError, fetchCountyHtml, fetchCountyPdf, limiterState, resetCountySession } from '../../lib/county-fetch.js'
-import { extractPins, settleWithin, cleanText } from '../../lib/settle.js'
+import { TtlCache, extractPins, settleWithin, cleanText } from '../../lib/settle.js'
 
 const URL_OK = 'https://www.greenvillecounty.org/apps/zoning/Default.aspx?yr=2026'
 
@@ -134,6 +134,21 @@ describe('settleWithin', () => {
   it('reports a failure that is not a timeout as an error', async () => {
     const [r] = await settleWithin([async () => { throw new Error('boom') }], 1000)
     expect(r).toEqual({ error: 'boom' })
+  })
+})
+
+describe('TtlCache', () => {
+  it('expires entries and caps its size', () => {
+    vi.useFakeTimers()
+    const cache = new TtlCache<number>(1000, 2)
+    cache.set('a', 1)
+    cache.set('b', 2)
+    cache.set('c', 3)
+    expect(cache.get('a')).toBeUndefined()
+    expect(cache.get('c')).toBe(3)
+    vi.advanceTimersByTime(1001)
+    expect(cache.get('c')).toBeUndefined()
+    vi.useRealTimers()
   })
 })
 

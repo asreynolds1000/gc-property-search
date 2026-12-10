@@ -133,5 +133,5 @@ Full API documentation with endpoints and Python examples:
 | Zoning | Lots created after a rezoning have no docket | Search owner or street; `get_zoning_history` falls back to the tax sheet |
 | Zoning | Docket field ignores the letter prefix | The tool searches `2026-060` and filters for `CZ-2026-060`; padding varies (CZ-2019-45) |
 | Zoning | Detail page lags the active-dockets PDF | `get_zoning_docket` adds the PDF row while a docket is open |
-| Zoning | Bot filter on greenvillecounty.org | Max 2 concurrent, 250 ms spacing, cookies kept; a 403 is reported as a block |
+| Zoning | Bot filter on greenvillecounty.org | Max 2 concurrent, 400 ms spacing, cookies kept; docket details, BZA months and PC minutes cached 1 hour; a 403 is reported as a block. About 25 requests in a minute can still trip it |
 | LOW | `doc_types` filter for some types | AGREEMENT, MISCELLANEOUS DEED may need different INSTTYPE codes |

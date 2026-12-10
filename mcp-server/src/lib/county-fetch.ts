@@ -5,7 +5,7 @@ const COUNTY_HOSTS = new Set(['www.greenvillecounty.org', 'greenvillecounty.org'
 const MAX_BYTES = 50 * 1024 * 1024
 /** The county site sits behind a bot filter that blocks bursts, so go gently. */
 const MAX_CONCURRENT = 2
-const MIN_GAP_MS = 250
+const MIN_GAP_MS = 400
 const MAX_REDIRECTS = 5
 
 /**

@@ -1,5 +1,5 @@
 import { COUNTY_ORIGIN, CountyParseError, fetchCountyHtml } from '../county-fetch.js'
-import { cleanText, decodeEntities, extractPins } from '../settle.js'
+import { TtlCache, cleanText, decodeEntities, extractPins } from '../settle.js'
 import type { DocketDetail, DocketGridResult, DocketGridRow, DocketOutcome, DocketSummary } from '../../types/zoning.js'
 
 export const ZONING_APP_URL = `${COUNTY_ORIGIN}/apps/zoning`
@@ -218,9 +218,16 @@ export async function searchDockets(params: DocketSearchParams, signal?: AbortSi
   return parseDocketGrid(html)
 }
 
+// Detail pages change only when a docket moves to its next stage, so an hour is safe and it
+// keeps repeated outcome lookups from tripping the county's bot filter.
+const detailCache = new TtlCache<DocketDetail>(60 * 60 * 1000)
+
 export async function getDocketDetail(recId: string, signal?: AbortSignal): Promise<DocketDetail> {
-  const html = await fetchCountyHtml(detailUrl(recId), { signal })
-  return parseDocketDetail(html, recId)
+  const hit = detailCache.get(recId)
+  if (hit) return hit
+  const detail = parseDocketDetail(await fetchCountyHtml(detailUrl(recId), { signal }), recId)
+  detailCache.set(recId, detail)
+  return detail
 }
 
 /**

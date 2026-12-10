@@ -65,6 +65,25 @@ export async function settleWithin<T>(
   }
 }
 
+/** A small time-limited cache for county pages that do not change once posted. */
+export class TtlCache<T> {
+  private entries = new Map<string, { value: T; at: number }>()
+  constructor(private ttlMs: number, private maxEntries = 500) {}
+  get(key: string): T | undefined {
+    const hit = this.entries.get(key)
+    if (!hit) return undefined
+    if (Date.now() - hit.at > this.ttlMs) {
+      this.entries.delete(key)
+      return undefined
+    }
+    return hit.value
+  }
+  set(key: string, value: T): void {
+    if (this.entries.size >= this.maxEntries) this.entries.delete(this.entries.keys().next().value as string)
+    this.entries.set(key, { value, at: Date.now() })
+  }
+}
+
 /** Turn county text into one clean line: decode entities, drop tags, collapse whitespace. */
 export function cleanText(html: string): string {
   return decodeEntities(html.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim()

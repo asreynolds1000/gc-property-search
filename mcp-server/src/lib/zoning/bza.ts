@@ -1,5 +1,5 @@
 import { CountyParseError, fetchCountyHtml } from '../county-fetch.js'
-import { cleanText, extractPins } from '../settle.js'
+import { TtlCache, cleanText, extractPins } from '../settle.js'
 import { ZONING_APP_URL } from './dockets.js'
 import type { BzaCase } from '../../types/zoning.js'
 
@@ -77,9 +77,15 @@ export function parseBzaPage(html: string, year: number, month: number): BzaCase
   return cases
 }
 
+const monthCache = new TtlCache<BzaCase[]>(60 * 60 * 1000)
+
 export async function getBzaMonth(year: number, month: number, signal?: AbortSignal): Promise<BzaCase[]> {
-  const html = await fetchCountyHtml(bzaUrl(year, month), { signal })
-  return parseBzaPage(html, year, month)
+  const key = `${year}-${month}`
+  const hit = monthCache.get(key)
+  if (hit) return hit
+  const cases = parseBzaPage(await fetchCountyHtml(bzaUrl(year, month), { signal }), year, month)
+  monthCache.set(key, cases)
+  return cases
 }
 
 export function matchesQuery(c: BzaCase, query?: string): boolean {
