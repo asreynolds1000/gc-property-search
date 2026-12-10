@@ -1,9 +1,9 @@
 # Greenville County Property Search: property records for AI assistants
 
-- **What:** An MCP server with 13 tools that search Greenville County, SC property records: GIS parcels, zoning and flood zones, tax assessments, vehicle and personal property tax, Register of Deeds documents, scanned archives back to the 1780s, and historical court records.
+- **What:** An MCP server with 18 tools that search Greenville County, SC property records: GIS parcels, zoning and flood zones, rezoning dockets and their outcomes, Board of Zoning Appeals and Planning Commission decisions, tax assessments, vehicle and personal property tax, Register of Deeds documents, scanned archives back to the 1780s, and historical court records.
 - **For:** Anyone researching Greenville County parcels, deeds and tax records with Claude or another MCP client. Alex Reynolds builds and maintains it. Next steps are tracked privately.
 - **Runs:** As a local stdio server from the `gc-property-search-mcp` npm package (`npx gc-property-search-mcp`). A change reaches users when a new version is published to npm. Data comes live from gcgis.org and the county's tax, zoning, Register of Deeds and historical records sites. The electronic Register of Deeds tools need a county account, passed as `ROD_USERNAME` and `ROD_PASSWORD`.
-- **Status:** Live (2026-11-23). npm shows version 1.1.1. The last code change was 2026-10-24.
+- **Status:** Live (2026-11-23). npm shows version 1.1.1. Version 1.2.0 (the zoning tools) is not yet published.
 
 Working notes for agents: `CLAUDE.md`.
 
@@ -13,7 +13,12 @@ Working notes for agents: `CLAUDE.md`.
 |------|-------------|------|
 | `search_properties` | Search by owner, PIN, address, or combined (up to 50 results) | None |
 | `get_property_details` | Full property details: GIS + zoning + flood + tax + zoning history | None |
-| `get_zoning_history` | Historical zoning cases | None |
+| `get_zoning_history` | Rezoning dockets on one parcel, with outcomes; falls back to the parcel's tax sheet | None |
+| `search_zoning_dockets` | Search rezoning dockets by owner, street, docket, PIN, tax sheet or year (1970s to now) | None |
+| `get_zoning_docket` | One docket in full: parcels, zoning, staff report, Planning Commission / committee / Council results | None |
+| `get_active_dockets` | Open rezoning cases with reading dates and results so far (needs poppler) | None |
+| `search_bza_cases` | Board of Zoning Appeals variances and special exceptions, with decisions | None |
+| `search_planning_commission` | Planning Commission agendas and minutes: plats, subdivision variances, motions and votes (needs poppler) | None |
 | `get_tax_details` | Tax assessment: owners, valuations, sale history | None |
 | `search_rod_documents` | Search Register of Deeds by name or book/page | ROD creds |
 | `get_rod_document_page` | Fetch document page as PNG from electronic ROD viewer | ROD creds |

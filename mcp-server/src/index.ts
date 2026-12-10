@@ -5,15 +5,16 @@ import { z } from 'zod'
 import { GreenvilleGIS } from './lib/api/gis-client.js'
 import { GreenvilleROD } from './lib/api/rod-client.js'
 import { parseTaxDetailsHtml } from './lib/parsers/tax-details.js'
-import { parseZoningHtml } from './lib/parsers/zoning.js'
-import { fetchTaxDetailsHtml, fetchZoningHtml, fetchVehicleTaxResultsHtml, fetchVehicleTaxDetailsHtml, fetchOtherTaxResultsHtml, fetchOtherTaxDetailsHtml } from './lib/fetchers.js'
+import { searchDockets, groupDockets } from './lib/zoning/dockets.js'
+import { registerZoningTools } from './tools/zoning-tools.js'
+import { fetchTaxDetailsHtml, fetchVehicleTaxResultsHtml, fetchVehicleTaxDetailsHtml, fetchOtherTaxResultsHtml, fetchOtherTaxDetailsHtml } from './lib/fetchers.js'
 import { parseVehicleTaxResultsHtml, parseVehicleTaxDetailHtml } from './lib/parsers/vehicle-tax.js'
 import { parseOtherTaxResultsHtml, parseOtherTaxDetailHtml } from './lib/parsers/other-tax.js'
 import { buildDeedArchiveUrl, buildPlatArchiveUrl, buildArchiveUrl, fetchArchivePageAsPng } from './lib/rod-archive.js'
 import type { ArchiveCategory, IndexType } from './lib/rod-archive.js'
 import { parseHistoricalRecordsHtml } from './lib/parsers/historical-records.js'
 import { buildHistoricalRecordUrl, fetchHistoricalRecordPage, fetchHistoricalRecordsHtml } from './lib/historical-records.js'
-import { writeFileSync, mkdirSync } from 'fs'
+import { writeFileSync, mkdirSync, readFileSync } from 'fs'
 import { dirname, resolve } from 'path'
 import { homedir } from 'os'
 
@@ -33,9 +34,11 @@ function getROD(): GreenvilleROD {
   return rod
 }
 
+const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }
+
 const server = new McpServer({
   name: 'gc-property-search',
-  version: '1.1.0',
+  version,
 })
 
 // -- search_properties -------------------------------------------------------
@@ -156,19 +159,20 @@ server.tool(
       const geometry = feature.geometry
 
       // Parallel fetches for all enrichment data
-      const [zoning, floodZone, communityInfo, taxDetailsHtml, zoningHtml] = await Promise.all([
+      const [zoning, floodZone, communityInfo, taxDetailsHtml, zoningResult] = await Promise.all([
         geometry ? gis.getZoning(geometry).catch(() => null) : null,
         geometry ? gis.getFloodZone(geometry).catch(() => 'Unknown') : 'Unknown',
         geometry ? gis.getCommunityInfo(geometry).catch(() => ({})) : {},
         fetchTaxDetailsHtml(pin).catch(() => null),
-        fetchZoningHtml(pin).catch(() => null),
+        searchDockets({ pin }).then((r) => ({ dockets: groupDockets(r.rows) }), (e: unknown) => ({ error: e instanceof Error ? e.message : String(e) })),
       ])
 
       // Parse fetched HTML
       const taxDetails = taxDetailsHtml
         ? parseTaxDetailsHtml(taxDetailsHtml, pin, new Date().getFullYear().toString())
         : null
-      const zoningHistory = zoningHtml ? parseZoningHtml(zoningHtml) : []
+      const zoningHistory = 'dockets' in zoningResult ? zoningResult.dockets : []
+      const zoningHistoryError = 'error' in zoningResult ? zoningResult.error : undefined
 
       // Strip geometry
       delete property.geometry
@@ -188,6 +192,7 @@ server.tool(
         },
         taxDetails,
         zoningHistory,
+        ...(zoningHistoryError && { zoningHistoryError }),
       }
 
       return {
@@ -196,30 +201,6 @@ server.tool(
     } catch (error) {
       return {
         content: [{ type: 'text' as const, text: `Error fetching property details: ${error instanceof Error ? error.message : String(error)}` }],
-        isError: true,
-      }
-    }
-  }
-)
-
-// -- get_zoning_history ------------------------------------------------------
-server.tool(
-  'get_zoning_history',
-  'Get zoning case history for a property by PIN. Returns past zoning actions, docket numbers, and detail URLs.',
-  {
-    pin: z.string().describe('Property PIN -- numeric (e.g., 0544020103500) or letter-prefixed for municipalities (e.g., G022000901401 for Greer)'),
-  },
-  async ({ pin }) => {
-    try {
-      const html = await fetchZoningHtml(pin)
-      const cases = parseZoningHtml(html)
-
-      return {
-        content: [{ type: 'text' as const, text: JSON.stringify(cases, null, 2) }],
-      }
-    } catch (error) {
-      return {
-        content: [{ type: 'text' as const, text: `Error fetching zoning history: ${error instanceof Error ? error.message : String(error)}` }],
         isError: true,
       }
     }
@@ -703,6 +684,8 @@ When output_path is provided, saves the JPEG to that file path and returns the p
     }
   }
 )
+
+registerZoningTools(server)
 
 // -- Start server ------------------------------------------------------------
 async function main() {

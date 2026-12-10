@@ -1,6 +1,6 @@
 # gc-property-search-mcp
 
-MCP server for Greenville County, South Carolina property records. Provides 13 tools for searching and viewing GIS parcels, Register of Deeds documents, tax assessments, zoning history, vehicle/personal property tax, and scanned archive records dating back to the 1780s.
+MCP server for Greenville County, South Carolina property records. Provides 18 tools for searching and viewing GIS parcels, Register of Deeds documents, tax assessments, rezoning dockets, Board of Zoning Appeals and Planning Commission decisions, vehicle/personal property tax, and scanned archive records dating back to the 1780s.
 
 ## Data Sources
 
@@ -8,7 +8,7 @@ MCP server for Greenville County, South Carolina property records. Provides 13 t
 |--------|------|----------|
 | GIS (gcgis.org) | None | Parcel data, zoning, flood zones, community info |
 | Tax System (greenvillecounty.org) | None | Tax assessments, valuations, sale history |
-| Zoning System (greenvillecounty.org) | None | Historical zoning cases |
+| Zoning System (greenvillecounty.org) | None | Rezoning dockets and outcomes, open cases, Board of Zoning Appeals hearings, Planning Commission agendas and minutes |
 | Vehicle/Personal Property Tax | None | Vehicle tax, boats, aircraft, business F&E, mobile homes |
 | Register of Deeds - Electronic Index | ROD account | Deeds, mortgages, plats (~1937-present) |
 | Register of Deeds - Scanned Archive | None | Deeds, plats, indexes, land grants (1780s-present) |
@@ -64,8 +64,20 @@ Add to `~/Library/Application Support/Claude/claude_desktop_config.json`:
 |------|-------------|
 | `search_properties` | Search by owner name, PIN, address, or combined query. Up to 50 results with zoning and flood zone. |
 | `get_property_details` | Full property details: GIS + zoning + flood + community info + tax + zoning history. Includes archive URLs. |
-| `get_zoning_history` | Historical zoning cases for a property. |
 | `get_tax_details` | Tax assessment: owners, valuations, sale history, tax amounts. |
+
+### Zoning (no auth; poppler for the PDF tools)
+
+Unincorporated Greenville County only: cases inside a city (Greer, Mauldin, Simpsonville and others) are decided by that city and do not appear.
+
+| Tool | Description |
+|------|-------------|
+| `get_zoning_history` | Rezoning dockets on one parcel, with each docket's outcome. If the PIN finds nothing (common for lots created after the rezoning), searches the parcel's tax sheet and labels those results. |
+| `search_zoning_dockets` | Search rezoning dockets (CZ-) by owner, street, docket number, PIN, tax sheet or year. Owner and street match any part of the text; a blank year searches all years. Optional outcomes. |
+| `get_zoning_docket` | One docket in full: parcels, current and requested zoning, area plan, staff report and map links, Planning Commission / committee / Council results. Adds the open-case row when the docket is still open. |
+| `get_active_dockets` | Every open rezoning case from the county's Active Zoning Dockets PDF: hearing and reading dates, staff, Planning Commission, committee and Council results so far. |
+| `search_bza_cases` | Board of Zoning Appeals cases (CB-) for a month or a year: applicant, location, request, reason, hearing date, decision. |
+| `search_planning_commission` | Planning Commission agendas and minutes for a year. Returns each matching minutes item with its heading, motions and votes. Covers plats (PP-) and subdivision variances (VA-) inside approved developments. |
 
 ### Vehicle & Personal Property Tax (no auth)
 
@@ -105,7 +117,9 @@ Set credentials via environment variables:
 
 - **Depends on Greenville County public web services.** If they change URLs or HTML formats, tools may break. Please open an issue if you encounter errors.
 - **ROD portal authentication** could change at any time. Session management handles cookie-based auth with automatic retry on session expiry.
-- **Archive page tool requires poppler** (`pdftoppm`) for PDF-to-PNG conversion. Other tools work without it.
+- **Archive page tool requires poppler** (`pdftoppm`) for PDF-to-PNG conversion, and `get_active_dockets` and `search_planning_commission` need its `pdftotext`. Other tools work without it.
+- **The county zoning site sits behind a bot filter.** The tools send at most 2 requests at a time and keep the filter's cookies, but a burst can still get them refused for a few minutes. They then return an error that says so, never an empty result.
+- **Rezoning dockets are filed on the parcel as it existed then.** A lot created later usually has no docket of its own; search by owner or street, or let `get_zoning_history` fall back to the tax sheet.
 - **GIS addresses lack street suffixes** (St, Ct, Dr). Use the `fullAddress` field from tax system disambiguation when available.
 - **ROD search returns max 100 results.** Use `date_from`/`date_to` to narrow large result sets.
 - **Name format varies by system:** GIS uses "LAST FIRST", ROD uses "Last First", vehicle tax uses "LAST FIRST".
