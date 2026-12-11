@@ -25,15 +25,20 @@ All code lives in `mcp-server/`. The root package.json is a thin wrapper that de
 ```
 mcp-server/
   src/
-    index.ts              # Entry point, 13 MCP tools
+    index.ts              # Entry point, 12 MCP tools + registerZoningTools
     lib/
       api/gis-client.ts       # GIS API wrapper (public, no auth)
       api/rod-client.ts       # ROD API wrapper (session-based auth)
+      county-fetch.ts         # greenvillecounty.org fetch: bot-filter cookies, 2 at a time, throws on error/challenge pages
+      pdf-text.ts             # pdftotext (-layout / -tsv) wrapper
+      settle.ts               # settleWithin (deadline + partial results), text helpers
+      zoning/                 # dockets, active-dockets (PDF), bza, planning-commission
       constants.ts            # Shared USER_AGENT
       fetchers.ts             # HTML fetch helpers with 30s timeouts
       rod-archive.ts          # Scanned archive PDF→PNG pipeline
       historical-records.ts   # Historical Records Search URL builder + JPG fetcher
-      parsers/                # HTML parsers (tax, zoning, vehicle, other, historical-records)
+      parsers/                # HTML parsers (tax, vehicle, other, historical-records)
+    tools/zoning-tools.ts # 6 zoning tools (registerTool, read-only annotations)
     types/                # TypeScript interfaces
     __tests__/            # Unit tests
   dist/                   # Compiled output (gitignored)
@@ -41,13 +46,18 @@ mcp-server/
 
 Runtime: Node.js >= 20, compiled with tsc (NodeNext module resolution). ROD credentials via `ROD_USERNAME`/`ROD_PASSWORD` env vars. Archive page conversion requires `pdftoppm` (from poppler, `brew install poppler`).
 
-## MCP Tools (13)
+## MCP Tools (18)
 
 | Tool | Description | Auth |
 |------|-------------|------|
 | `search_properties` | Search by owner, PIN, address, or combined. Up to 50 results with zoning/flood. | None |
 | `get_property_details` | Full property details: GIS + zoning + flood + community + tax + zoning history. Includes archive URLs. | None |
-| `get_zoning_history` | Historical zoning cases from county website. | None |
+| `get_zoning_history` | Rezoning dockets on one parcel, with outcomes; optional fallback to the parcel's tax sheet | None |
+| `search_zoning_dockets` | Search rezoning dockets by owner, street, docket, PIN, tax sheet or year (1970s to now) | None |
+| `get_zoning_docket` | One docket in full: parcels, zoning, staff report, Planning Commission / committee / Council results | None |
+| `get_active_dockets` | Open rezoning cases with reading dates and results so far (needs poppler) | None |
+| `search_bza_cases` | Board of Zoning Appeals variances and special exceptions, with decisions | None |
+| `search_planning_commission` | Planning Commission agendas and minutes: plats, subdivision variances, motions and votes (needs poppler) | None |
 | `get_tax_details` | Tax assessment: owners, valuations, sale history. | None |
 | `search_rod_documents` | Search Register of Deeds by name or book/page. Deduplicates, merges multi-party names. Volume defaults to DE (deeds). | ROD creds |
 | `get_rod_document_page` | Fetch document page as PNG from electronic ROD viewer. Accepts inst_id or instId. | ROD creds |
@@ -119,4 +129,9 @@ Full API documentation with endpoints and Python examples:
 | ROD Viewer | Pagination may fail on pre-2000 e-filed docs | viewImagePNG.do relies on server-side session state |
 | Historical Records | Page counts are approximate | Actual pages may extend a few beyond reported count |
 | Historical Records | Folder names are unpredictable | Must use exact names from list_historical_records |
+| Zoning | County only | Cases inside a city are decided by that city and are absent; empty does not mean none |
+| Zoning | Lots created after a rezoning have no docket | Search owner or street, or set `tax_sheet_fallback` on `get_zoning_history` |
+| Zoning | Docket field ignores the letter prefix | The tool searches `2026-060` and filters for `CZ-2026-060`; padding varies (CZ-2019-45) |
+| Zoning | Detail page lags the active-dockets PDF | `get_zoning_docket` adds the PDF row while a docket is open |
+| Zoning | Bot filter on greenvillecounty.org | Max 2 concurrent, 400 ms spacing, cookies kept; docket details, BZA months and PC minutes cached 1 hour; a 403 is reported as a block. About 25 requests in a minute can still trip it |
 | LOW | `doc_types` filter for some types | AGREEMENT, MISCELLANEOUS DEED may need different INSTTYPE codes |

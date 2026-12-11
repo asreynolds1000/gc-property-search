@@ -1,7 +1,6 @@
 import { USER_AGENT, TIMEOUT_MS } from './constants.js'
 
 const TAX_BASE_URL = 'https://www.greenvillecounty.org/appsas400/RealProperty/Details.aspx'
-const ZONING_BASE_URL = 'https://www.greenvillecounty.org/apps/zoning'
 const VOTAXQRY_BASE_URL = 'https://www.greenvillecounty.org/appsas400/votaxqry'
 
 function fetchWithTimeout(url: string): Promise<Response> {
@@ -20,15 +19,6 @@ export async function fetchTaxDetailsHtml(pin: string, year?: string): Promise<s
   const response = await fetchWithTimeout(url)
   if (!response.ok) {
     throw new Error(`Failed to fetch tax details: ${response.statusText}`)
-  }
-  return response.text()
-}
-
-export async function fetchZoningHtml(pin: string): Promise<string> {
-  const url = `${ZONING_BASE_URL}/Default.aspx?pin=${encodeURIComponent(pin)}`
-  const response = await fetchWithTimeout(url)
-  if (!response.ok) {
-    throw new Error(`Failed to fetch zoning data: ${response.statusText}`)
   }
   return response.text()
 }
