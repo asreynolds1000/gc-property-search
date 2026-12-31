@@ -44,7 +44,7 @@ mcp-server/
   dist/                   # Compiled output (gitignored)
 ```
 
-Runtime: Node.js >= 20, compiled with tsc (NodeNext module resolution). ROD credentials via `ROD_USERNAME`/`ROD_PASSWORD` env vars. Archive page conversion requires `pdftoppm` (from poppler, `brew install poppler`).
+Runtime: Node.js 22.12 or later, compiled with tsc (NodeNext module resolution). ROD credentials via `ROD_USERNAME`/`ROD_PASSWORD` env vars. Archive page conversion requires `pdftoppm` (from poppler, `brew install poppler`).
 
 ## MCP Tools (18)
 

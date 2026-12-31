@@ -66,7 +66,7 @@ Other MCP clients:
 
 ### Requirements
 
-- Node.js >= 20
+- Node.js 22.12 or later
 - `pdftoppm` for archive page conversion (`brew install poppler`)
 - ROD credentials only for the two electronic ROD tools
 
