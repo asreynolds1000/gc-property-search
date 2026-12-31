@@ -51,7 +51,7 @@ Add to `~/Library/Application Support/Claude/claude_desktop_config.json`:
 
 ## System Requirements
 
-- **Node.js >= 20**
+- **Node.js 22.12 or later**
 - **poppler** (optional, for `get_rod_archive_page` only)
   - macOS: `brew install poppler`
   - Linux: `apt install poppler-utils`
